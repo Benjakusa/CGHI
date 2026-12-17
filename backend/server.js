@@ -1,5 +1,5 @@
 const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '.env') });
+require('./config/env');
 // Prefer IPv4 so a host with no IPv6 route still connects (some dev networks
 // resolve Neon to IPv6 first and time out).
 require('node:dns').setDefaultResultOrder('ipv4first');
@@ -103,24 +103,39 @@ const applicationsUpload = multer({
 });
 
 const authMiddleware = require('./middleware/auth');
+const { requireModulePermission, requireAnyModulePermission, requireCmsSectionPermission } = require('./middleware/erpAuth');
+const { idempotencyMiddleware } = require('./middleware/idempotency');
+const { logAudit } = require('./services/auditService');
+const { runMigrations } = require('./services/migrationRunner');
+const { seedErpFoundation } = require('./services/erpSeed');
+const { startEmailOutboxWorker } = require('./services/notificationService');
 const db = require('./db');
 
 /* ---------- generic uploads ---------- */
-app.post('/api/upload', authMiddleware, imageUpload.single('image'), async (req, res, next) => {
+const requireUploadSection = (action = 'create') => (req, res, next) => {
+  const section = String(req.query.cms_section || req.body?.cms_section || '');
+  return requireCmsSectionPermission(section, action)(req, res, next);
+};
+
+app.post('/api/upload', authMiddleware, imageUpload.single('image'), requireUploadSection('create'), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
     const url = await putToR2(req.file.buffer, req.file.originalname, req.file.mimetype, 'uploads');
+    await logAudit(db, { req, moduleCode: 'cms', moduleSection: req.query.cms_section || req.body.cms_section, recordType: 'public_upload', action: 'upload', newValues: { url, originalname: req.file.originalname } });
     res.json({ url });
   } catch (e) { next(e); }
 });
 
-app.post('/api/upload/file', authMiddleware, imageUpload.single('file'), async (req, res, next) => {
+app.post('/api/upload/file', authMiddleware, imageUpload.single('file'), requireUploadSection('create'), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
     const url = await putToR2(req.file.buffer, req.file.originalname, req.file.mimetype, 'uploads');
+    await logAudit(db, { req, moduleCode: 'cms', moduleSection: req.query.cms_section || req.body.cms_section, recordType: 'public_upload', action: 'upload', newValues: { url, originalname: req.file.originalname } });
     res.json({ url });
   } catch (e) { next(e); }
 });
+
+const cmsCareer = require('./routes/erp/cmsCareer');
 
 /* ---------- routes ---------- */
 app.use('/api/auth', require('./routes/auth'));
@@ -132,9 +147,34 @@ app.use('/api/jobs', require('./routes/jobs'));
 app.use('/api/resources', require('./routes/resources'));
 app.use('/api/receipts', require('./routes/receipts'));
 app.use('/api/contact', require('./routes/contact'));
+app.use('/api/cms', cmsCareer.publicRouter);
+
+/* ---------- ERP foundation routes ---------- */
+app.use('/api/erp/auth', require('./routes/erp/auth'));
+app.use('/api/erp/dashboard', require('./routes/erp/dashboard'));
+app.use('/api/erp/search', require('./routes/erp/search'));
+app.use('/api/erp/reports', require('./routes/erp/reports'));
+app.use('/api/erp/cms', idempotencyMiddleware(), cmsCareer.erpRouter);
+app.use('/api/erp/grants', idempotencyMiddleware(), require('./routes/erp/grants'));
+app.use('/api/erp/travel', idempotencyMiddleware(), require('./routes/erp/travel'));
+app.use('/api/erp/procurement', idempotencyMiddleware(), require('./routes/erp/procurement'));
+app.use('/api/erp/suppliers', idempotencyMiddleware(), require('./routes/erp/suppliers'));
+app.use('/api/erp/invoices', idempotencyMiddleware(), require('./routes/erp/invoices'));
+app.use('/api/erp/payments', idempotencyMiddleware(), require('./routes/erp/payments'));
+app.use('/api/erp/payroll', idempotencyMiddleware(), require('./routes/erp/payroll'));
+app.use('/api/erp/income-expenses', idempotencyMiddleware(), require('./routes/erp/incomeExpenses'));
+app.use('/api/erp/reconciliation', idempotencyMiddleware(), require('./routes/erp/reconciliation'));
+app.use('/api/erp', idempotencyMiddleware(), require('./routes/erp/modules'));
+app.use('/api/erp', idempotencyMiddleware(), require('./routes/erp/users'));
+app.use('/api/erp/approvals', idempotencyMiddleware(), require('./routes/erp/approvals'));
+app.use('/api/erp/chat', idempotencyMiddleware(), require('./routes/erp/chat'));
+app.use('/api/erp/documents', require('./routes/erp/documents'));
+app.use('/api/erp/notifications', idempotencyMiddleware(), require('./routes/erp/notifications'));
+app.use('/api/erp/audit', require('./routes/erp/audit'));
+app.use('/api/erp/settings', idempotencyMiddleware(), require('./routes/erp/settings'));
 
 /* ---------- admin dashboard stats ---------- */
-app.get('/api/admin/stats', authMiddleware, async (req, res, next) => {
+app.get('/api/admin/stats', authMiddleware, requireModulePermission('cms_overview', 'view'), async (req, res, next) => {
   try {
     const stat = async (table) => {
       try {
@@ -143,12 +183,20 @@ app.get('/api/admin/stats', authMiddleware, async (req, res, next) => {
         return { total: t.c, published: p.c, unpublished: t.c - p.c };
       } catch { return { total: 0, published: 0, unpublished: 0 }; }
     };
+    const teamRow = await db.get('SELECT COUNT(*)::int AS c FROM team_members');
+    const appRow = await db.get('SELECT COUNT(*)::int AS c FROM job_applications');
+    const careerMetaRaw = await db.getMeta('cms_career_page');
+    let careerStatus = 'published';
+    try { if (careerMetaRaw) careerStatus = JSON.parse(careerMetaRaw).status || 'published'; } catch {}
     res.json({
       heroes: await stat('heroes'),
       news: await stat('news'),
       partners: await stat('partners'),
       jobs: await stat('jobs'),
       resources: await stat('resources'),
+      team: { total: teamRow?.c || 0, published: teamRow?.c || 0, unpublished: 0 },
+      applications: { total: appRow?.c || 0, published: appRow?.c || 0, unpublished: 0 },
+      career: { total: 1, published: careerStatus === 'published' ? 1 : 0, unpublished: careerStatus === 'draft' ? 1 : 0 },
     });
   } catch (e) { next(e); }
 });
@@ -232,7 +280,7 @@ app.post('/api/job-applications', applicationsUpload.fields([
   } catch (e) { next(e); }
 });
 
-app.get('/api/job-applications', authMiddleware, async (req, res, next) => {
+app.get('/api/job-applications', authMiddleware, requireAnyModulePermission([['cms_job_applications', 'view'], ['cms_enquiries', 'view']]), async (req, res, next) => {
   try {
     const applications = await db.all('SELECT * FROM job_applications ORDER BY created_at DESC');
     const result = applications.map((a) => ({
@@ -248,7 +296,7 @@ app.get('/api/job-applications', authMiddleware, async (req, res, next) => {
  * Query: type=cv|cover_letter|all (default cv), role=<optional role_title filter>
  * Files are stored as {Role}/{Applicant}-{Type}.{ext} so the archive is grouped by role.
  */
-app.get('/api/job-applications/download', authMiddleware, async (req, res, next) => {
+app.get('/api/job-applications/download', authMiddleware, requireAnyModulePermission([['cms_job_applications', 'export'], ['cms_enquiries', 'export']]), async (req, res, next) => {
   try {
     const type = String(req.query.type || 'cv');
     const role = req.query.role && req.query.role !== 'all' ? String(req.query.role) : null;
@@ -324,7 +372,7 @@ app.get('/api/job-applications/download', authMiddleware, async (req, res, next)
   }
 });
 
-app.delete('/api/job-applications/:id', authMiddleware, async (req, res, next) => {
+app.delete('/api/job-applications/:id', authMiddleware, requireAnyModulePermission([['cms_job_applications', 'cancel'], ['cms_enquiries', 'cancel']]), async (req, res, next) => {
   try {
     const application = await db.get('SELECT * FROM job_applications WHERE id=$1', [req.params.id]);
     if (!application) return res.status(404).json({ error: 'Application not found.' });
@@ -338,6 +386,7 @@ app.delete('/api/job-applications/:id', authMiddleware, async (req, res, next) =
 
     const r = await db.run('DELETE FROM job_applications WHERE id=$1', [req.params.id]);
     if (r.changes === 0) return res.status(404).json({ error: 'Application not found.' });
+    await logAudit(db, { req, moduleCode: 'cms_job_applications', recordType: 'job_application', recordId: String(req.params.id), action: 'delete', previousValues: { name: application.name, email: application.email, role_title: application.role_title } });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -352,21 +401,36 @@ app.use((err, req, res, next) => {
   if (err && /Only images|Only PDF/.test(err.message)) {
     return res.status(400).json({ error: err.message });
   }
-  res.status(500).json({ error: err.message || 'Internal server error' });
+  res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
 });
 
-/* ---------- boot ---------- */
-(async () => {
+async function bootDatabase() {
+  await db.initDb();
+  const applied = await runMigrations();
+  if (applied.length) {
+    console.log('[CGHPI API] Applied migrations:', applied.join(', '));
+  }
+  await seedErpFoundation();
+}
+
+async function startServer() {
   try {
-    await db.initDb();
-    console.log('[CGHPI API] Database schema verified.');
+    await bootDatabase();
+    console.log('[CGHPI API] Database schema, migrations, and ERP foundation verified.');
   } catch (e) {
     console.error('[CGHPI API] FATAL: could not initialize database:', e.message);
     process.exit(1);
   }
-  app.listen(PORT, () => {
+  startEmailOutboxWorker();
+  return app.listen(PORT, () => {
     console.log(`[CGHPI API] Running on http://localhost:${PORT}`);
-    console.log(`[CGHPI API] R2 bucket: ${process.env.R2_BUCKET || '(unset)'} | public base: ${process.env.R2_PUBLIC_BASE || '(unset)'}`);
+    console.log(`[CGHPI API] Storage driver: ${process.env.STORAGE_DRIVER || 'local_private'} | R2 bucket: ${process.env.R2_BUCKET || '(unset)'}`);
     console.log(`[CGHPI API] CORS allowed origins: ${ALLOWED_ORIGINS.join(', ')} + LAN IPs on :5173/:3000/:8080`);
   });
-})();
+}
+
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = { app, bootDatabase, startServer };

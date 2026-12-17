@@ -2,14 +2,20 @@ import React from 'react';
 import { resolveAssetUrl } from '../context/AuthContext';
 import { SITE_URL } from '../config/site';
 import { formatDate } from '../content/insights';
+import { resolveArticleHtml, sanitizeArticleHtml, stripHtml } from '../lib/sanitizeHtml';
+import '../styles/richText.css';
 
-function paragraphs(text) {
-  return String(text || '').split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
-}
-
-export function readTime(blocks = []) {
-  const words = blocks.filter((block) => block.block_type !== 'image' && block.type !== 'image')
-    .map((block) => block.text || '').join(' ').trim().split(/\s+/).filter(Boolean).length;
+export function readTime(articleOrBlocks = []) {
+  let plain = '';
+  if (Array.isArray(articleOrBlocks)) {
+    plain = articleOrBlocks
+      .filter((block) => block.block_type !== 'image' && block.type !== 'image')
+      .map((block) => block.text || '')
+      .join(' ');
+  } else {
+    plain = stripHtml(resolveArticleHtml(articleOrBlocks));
+  }
+  const words = plain.trim().split(/\s+/).filter(Boolean).length;
   return `${Math.max(1, Math.ceil(words / 220))} min read`;
 }
 
@@ -43,8 +49,9 @@ export function ShareBar({ article, onCopy }) {
 }
 
 export default function ArticleView({ article, expanded = true, onCopy }) {
-  const blocks = article.blocks || [];
   const cover = article.cover_image || article.image_url;
+  const safeHtml = sanitizeArticleHtml(resolveArticleHtml(article));
+
   return <article className={`news-story${expanded ? ' is-open' : ''}`}>
     {cover && !article.hideCover && <figure className="news-cover">
       <img src={resolveAssetUrl(cover)} alt={article.title || ''} loading="lazy" />
@@ -54,17 +61,16 @@ export default function ArticleView({ article, expanded = true, onCopy }) {
       <p className="news-meta"><span>{article.category || (article.type === 'research' ? 'Research' : 'News')}</span>
         {article.author && <span>{article.author}</span>}
         {article.published_at && <time>{formatDate(article.published_at)}</time>}
-        <span>{readTime(blocks)}</span></p>
+        <span>{readTime(article)}</span></p>
       <h2>{article.title}</h2>
       {article.excerpt && <p className="news-excerpt">{article.excerpt}</p>}
-      {expanded && <div className="news-blocks">
-        {blocks.map((block, index) => block.block_type === 'image' || block.type === 'image'
-          ? <figure className="news-block-image" key={block.id || index}>
-            {block.image_url && <img src={resolveAssetUrl(block.image_url)} alt={block.alt_text || ''} loading="lazy" />}
-            {block.caption && <figcaption>{block.caption}</figcaption>}
-          </figure>
-          : paragraphs(block.text).map((paragraph, paragraphIndex) => <p key={`${block.id || index}-${paragraphIndex}`}>{paragraph}</p>))}
-      </div>}
+      {expanded && (
+        <div
+          className="article-prose"
+          style={{ marginTop: '1.25rem' }}
+          dangerouslySetInnerHTML={{ __html: safeHtml }}
+        />
+      )}
       <ShareBar article={article} onCopy={onCopy} />
     </div>
   </article>;

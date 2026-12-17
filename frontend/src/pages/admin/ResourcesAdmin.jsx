@@ -50,7 +50,7 @@ export default function ResourcesAdmin() {
         formData.append('file', file);
 
         try {
-            const response = await fetch(`${API_BASE}/api/upload/file`, {
+            const response = await fetch(`${API_BASE}/api/upload/file?cms_section=resources`, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${getToken()}` },
                 body: formData

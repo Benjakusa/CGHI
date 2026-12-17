@@ -1,7 +1,7 @@
 
 
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { BrowserRouter as Router, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider, API_BASE } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import { Skeleton, SkeletonCard } from './components/Skeleton';
@@ -50,6 +50,34 @@ const CareersAdmin = lazy(() => import('./pages/admin/CareersAdmin'));
 const ResourcesAdmin = lazy(() => import('./pages/admin/ResourcesAdmin'));
 const JobApplications = lazy(() => import('./pages/admin/JobApplications'));
 const ContactAdmin = lazy(() => import('./pages/admin/ContactAdmin'));
+const CmsCareerPageAdmin = lazy(() => import('./pages/admin/CmsCareerPageAdmin'));
+
+const ErpWorkspace = lazy(() => import('./pages/erp/ErpWorkspace'));
+const ErpApprovals = lazy(() => import('./pages/erp/ErpApprovals'));
+const ErpDocuments = lazy(() => import('./pages/erp/ErpDocuments'));
+const ErpNotifications = lazy(() => import('./pages/erp/ErpNotifications'));
+const GlobalSearch = lazy(() => import('./pages/erp/GlobalSearch'));
+const ErpTwoFactor = lazy(() => import('./pages/erp/ErpTwoFactor'));
+const SystemUsers = lazy(() => import('./pages/erp/SystemUsers'));
+const SystemRoles = lazy(() => import('./pages/erp/SystemRoles'));
+const SystemModules = lazy(() => import('./pages/erp/SystemModules'));
+const ApprovalWorkflows = lazy(() => import('./pages/erp/ApprovalWorkflows'));
+const ErpReports = lazy(() => import('./pages/erp/ErpReports'));
+const SystemAudit = lazy(() => import('./pages/erp/SystemAudit'));
+const SystemSettings = lazy(() => import('./pages/erp/SystemSettings'));
+const AccountProfile = lazy(() => import('./pages/erp/AccountProfile'));
+const AccountPassword = lazy(() => import('./pages/erp/AccountPassword'));
+const ErpGrants = lazy(() => import('./pages/erp/ErpGrants'));
+const ErpTravel = lazy(() => import('./pages/erp/ErpTravel'));
+const ErpBtor = lazy(() => import('./pages/erp/ErpBtor'));
+const ErpProcurement = lazy(() => import('./pages/erp/ErpProcurement'));
+const ErpSuppliers = lazy(() => import('./pages/erp/ErpSuppliers'));
+const ErpInvoices = lazy(() => import('./pages/erp/ErpInvoices'));
+const ErpPayments = lazy(() => import('./pages/erp/ErpPayments'));
+const ErpPayroll = lazy(() => import('./pages/erp/ErpPayroll'));
+const ErpIncomeExpenses = lazy(() => import('./pages/erp/ErpIncomeExpenses'));
+const ErpReconciliation = lazy(() => import('./pages/erp/ErpReconciliation'));
+const RegisteredModuleLanding = lazy(() => import('./pages/erp/RegisteredModuleLanding'));
 
 /** Fallback while a route chunk downloads. */
 function RouteFallback() {
@@ -137,6 +165,14 @@ function ContactRedirect() {
   return <Navigate to={`/partner-with-us${hash}`} replace />;
 }
 
+/** Backward-compatible redirect from legacy /admin/* URLs into the unified ERP CMS module. */
+function LegacyAdminRedirect() {
+  const { splat } = useParams();
+  if (!splat) return <Navigate to="/erp/cms" replace />;
+  if (splat === 'login') return <Navigate to="/erp/login" replace />;
+  return <Navigate to={`/erp/cms/${splat}`} replace />;
+}
+
 function AppRoutes() {
   return (
     <Suspense fallback={<RouteFallback />}>
@@ -174,17 +210,59 @@ function AppRoutes() {
         <Route path="/get-in-touch" element={<ContactRedirect />} />
         <Route path="/reach-us" element={<ContactRedirect />} />
 
-        {/* ---------- Admin ---------- */}
-        <Route path="/admin/login" element={<Login />} />
-        <Route path="/admin" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-        <Route path="/admin/heroes" element={<ProtectedRoute><HeroesAdmin /></ProtectedRoute>} />
-        <Route path="/admin/news" element={<ProtectedRoute><NewsAdmin /></ProtectedRoute>} />
-        <Route path="/admin/partners" element={<ProtectedRoute><PartnersAdmin /></ProtectedRoute>} />
-        <Route path="/admin/team" element={<ProtectedRoute><TeamAdmin /></ProtectedRoute>} />
-        <Route path="/admin/careers" element={<ProtectedRoute><CareersAdmin /></ProtectedRoute>} />
-        <Route path="/admin/resources" element={<ProtectedRoute><ResourcesAdmin /></ProtectedRoute>} />
-        <Route path="/admin/job-applications" element={<ProtectedRoute><JobApplications /></ProtectedRoute>} />
-        <Route path="/admin/enquiries" element={<ProtectedRoute><ContactAdmin /></ProtectedRoute>} />
+        {/* ---------- Unified CGP ERP (including integrated CMS module) ---------- */}
+        <Route path="/erp/login" element={<Login />} />
+        <Route path="/erp" element={<ProtectedRoute><ErpWorkspace /></ProtectedRoute>} />
+        <Route path="/erp/approvals" element={<ProtectedRoute moduleCode="erp_approvals"><ErpApprovals /></ProtectedRoute>} />
+        <Route path="/erp/documents" element={<ProtectedRoute moduleCode="erp_documents"><ErpDocuments /></ProtectedRoute>} />
+        <Route path="/erp/notifications" element={<ProtectedRoute moduleCode="erp_notifications"><ErpNotifications /></ProtectedRoute>} />
+        <Route path="/erp/search" element={<ProtectedRoute moduleCode="erp_search"><GlobalSearch /></ProtectedRoute>} />
+        <Route path="/erp/security/2fa" element={<ProtectedRoute><ErpTwoFactor /></ProtectedRoute>} />
+
+        {/* Account */}
+        <Route path="/erp/account/profile" element={<ProtectedRoute><AccountProfile /></ProtectedRoute>} />
+        <Route path="/erp/account/password" element={<ProtectedRoute><AccountPassword /></ProtectedRoute>} />
+
+        {/* Integrated CMS Module inside ERP */}
+        <Route path="/erp/cms" element={<ProtectedRoute moduleCode="cms"><Dashboard /></ProtectedRoute>} />
+        <Route path="/erp/cms/heroes" element={<ProtectedRoute moduleCode="cms" sectionCode="heroes"><HeroesAdmin /></ProtectedRoute>} />
+        <Route path="/erp/cms/news" element={<ProtectedRoute moduleCode="cms" sectionCode="news"><NewsAdmin /></ProtectedRoute>} />
+        <Route path="/erp/cms/partners" element={<ProtectedRoute moduleCode="cms" sectionCode="partners"><PartnersAdmin /></ProtectedRoute>} />
+        <Route path="/erp/cms/team" element={<ProtectedRoute moduleCode="cms" sectionCode="leadership_team"><TeamAdmin /></ProtectedRoute>} />
+        <Route path="/erp/cms/careers-jobs" element={<ProtectedRoute anyOf={[['cms', 'view', 'careers_jobs'], ['cms', 'view', 'job_adverts']]}><JobApplications /></ProtectedRoute>} />
+        <Route path="/erp/cms/career" element={<ProtectedRoute moduleCode="cms" sectionCode="career"><CmsCareerPageAdmin /></ProtectedRoute>} />
+        <Route path="/erp/cms/job-adverts" element={<ProtectedRoute moduleCode="cms" sectionCode="job_adverts"><CareersAdmin /></ProtectedRoute>} />
+        <Route path="/erp/cms/careers" element={<Navigate to="/erp/cms/job-adverts" replace />} />
+        <Route path="/erp/cms/resources" element={<ProtectedRoute moduleCode="cms" sectionCode="resources"><ResourcesAdmin /></ProtectedRoute>} />
+        <Route path="/erp/cms/job-applications" element={<ProtectedRoute anyOf={[['cms', 'view', 'careers_jobs'], ['cms', 'view', 'job_adverts']]}><JobApplications /></ProtectedRoute>} />
+        <Route path="/erp/cms/enquiries" element={<ProtectedRoute moduleCode="cms" sectionCode="careers_jobs"><ContactAdmin /></ProtectedRoute>} />
+
+        {/* System Administration */}
+        <Route path="/erp/system/users" element={<ProtectedRoute moduleCode="sys_users"><SystemUsers /></ProtectedRoute>} />
+        <Route path="/erp/system/roles" element={<ProtectedRoute moduleCode="sys_roles"><SystemRoles /></ProtectedRoute>} />
+        <Route path="/erp/system/modules" element={<ProtectedRoute moduleCode="sys_modules"><SystemModules /></ProtectedRoute>} />
+        <Route path="/erp/system/approval-workflows" element={<ProtectedRoute anyOf={[['sys_approval_workflows', 'view'], ['m11_system_settings', 'view']]}><ApprovalWorkflows /></ProtectedRoute>} />
+        <Route path="/erp/system/audit" element={<ProtectedRoute moduleCode="m10_audit_log"><SystemAudit /></ProtectedRoute>} />
+        <Route path="/erp/system/settings" element={<ProtectedRoute moduleCode="m11_system_settings"><SystemSettings /></ProtectedRoute>} />
+
+        {/* Reporting & Operational Modules (M1–M8 Live Operational Pages) */}
+        <Route path="/erp/reports" element={<ProtectedRoute moduleCode="m9_reports_dashboards"><ErpReports /></ProtectedRoute>} />
+        <Route path="/erp/grants" element={<ProtectedRoute moduleCode="m1_grants_projects_budgets"><ErpGrants /></ProtectedRoute>} />
+        <Route path="/erp/travel" element={<ProtectedRoute moduleCode="m2_travel_requisitions"><ErpTravel /></ProtectedRoute>} />
+        <Route path="/erp/btor" element={<ProtectedRoute moduleCode="m3_btor"><ErpBtor /></ProtectedRoute>} />
+        <Route path="/erp/procurement" element={<ProtectedRoute moduleCode="m4_procurement"><ErpProcurement /></ProtectedRoute>} />
+        <Route path="/erp/suppliers" element={<ProtectedRoute moduleCode="m5_suppliers"><ErpSuppliers /></ProtectedRoute>} />
+        <Route path="/erp/invoices" element={<ProtectedRoute moduleCode="m6_invoices"><ErpInvoices /></ProtectedRoute>} />
+        <Route path="/erp/payments" element={<ProtectedRoute moduleCode="m7_payments"><ErpPayments /></ProtectedRoute>} />
+        <Route path="/erp/payroll" element={<ProtectedRoute moduleCode="future_payroll"><ErpPayroll /></ProtectedRoute>} />
+        <Route path="/erp/income-expenses" element={<ProtectedRoute moduleCode="m12_income_expenses"><ErpIncomeExpenses /></ProtectedRoute>} />
+        <Route path="/erp/bank-reconciliation" element={<ProtectedRoute moduleCode="m8_bank_reconciliation"><ErpReconciliation /></ProtectedRoute>} />
+        <Route path="/erp/*" element={<ProtectedRoute><RegisteredModuleLanding moduleCode="erp_workspace" moduleName="Module View" /></ProtectedRoute>} />
+
+        {/* Controlled backward-compatible redirects for legacy /admin/* URLs */}
+        <Route path="/admin" element={<Navigate to="/erp/cms" replace />} />
+        <Route path="/admin/:splat/*" element={<LegacyAdminRedirect />} />
+        <Route path="/admin/:splat" element={<LegacyAdminRedirect />} />
 
         {/* ---------- 404 ---------- */}
         <Route path="*" element={<NotFound />} />

@@ -1,6 +1,8 @@
 const express = require('express');
 const db = require('../db');
 const auth = require('../middleware/auth');
+const { requireModulePermission, requireCmsPublicationTransition, requireCmsPublishOnCreate } = require('../middleware/erpAuth');
+const { logAudit } = require('../services/auditService');
 
 const router = express.Router();
 const now = () => new Date().toISOString();
@@ -89,7 +91,7 @@ router.get('/', async (req, res, next) => {
 });
 
 /* -------- Admin list -------- */
-router.get('/admin', auth, async (req, res, next) => {
+router.get('/admin', auth, requireModulePermission('cms_careers', 'view'), async (req, res, next) => {
   try {
     const jobs = await db.all('SELECT * FROM jobs ORDER BY id DESC');
     const out = [];
@@ -99,7 +101,7 @@ router.get('/admin', auth, async (req, res, next) => {
 });
 
 /* -------- Admin: single -------- */
-router.get('/admin/:id', auth, async (req, res, next) => {
+router.get('/admin/:id', auth, requireModulePermission('cms_careers', 'view'), async (req, res, next) => {
   try {
     const job = await db.get('SELECT * FROM jobs WHERE id=$1', [req.params.id]);
     if (!job) return res.status(404).json({ error: 'Not found.' });
@@ -117,7 +119,7 @@ router.get('/:id', async (req, res, next) => {
 });
 
 /* -------- Create -------- */
-router.post('/admin', auth, async (req, res, next) => {
+router.post('/admin', auth, requireModulePermission('cms_careers', 'create'), requireCmsPublishOnCreate('job_adverts'), async (req, res, next) => {
   const client = await db.pool.connect();
   try {
     const b = req.body || {};
@@ -158,6 +160,7 @@ router.post('/admin', auth, async (req, res, next) => {
     await replaceRoles(client, id, roles);
     await client.query('COMMIT');
     const created = await db.get('SELECT * FROM jobs WHERE id=$1', [id]);
+    await logAudit(db, { req, moduleCode: 'cms_careers', recordType: 'job', recordId: String(id), action: 'create', newValues: { title: advertTitle, roles_count: roles.length } });
     res.status(201).json(await enrich(created));
   } catch (e) {
     try { await client.query('ROLLBACK'); } catch {}
@@ -169,7 +172,7 @@ router.post('/admin', auth, async (req, res, next) => {
 });
 
 /* -------- Update -------- */
-router.put('/admin/:id', auth, async (req, res, next) => {
+router.put('/admin/:id', auth, requireModulePermission('cms_careers', 'edit'), requireCmsPublicationTransition('job_adverts', 'jobs'), async (req, res, next) => {
   const client = await db.pool.connect();
   try {
     const id = req.params.id;
@@ -212,6 +215,7 @@ router.put('/admin/:id', auth, async (req, res, next) => {
     await replaceRoles(client, id, roles);
     await client.query('COMMIT');
     const updated = await db.get('SELECT * FROM jobs WHERE id=$1', [id]);
+    await logAudit(db, { req, moduleCode: 'cms_careers', recordType: 'job', recordId: String(id), action: 'update', newValues: { title: advertTitle, roles_count: roles.length } });
     res.json(await enrich(updated));
   } catch (e) {
     try { await client.query('ROLLBACK'); } catch {}
@@ -223,21 +227,25 @@ router.put('/admin/:id', auth, async (req, res, next) => {
 });
 
 /* -------- Publish toggle -------- */
-router.patch('/admin/:id/publish', auth, async (req, res, next) => {
+router.patch('/admin/:id/publish', auth, requireCmsPublicationTransition('job_adverts', 'jobs'), async (req, res, next) => {
   try {
     const item = await db.get('SELECT published FROM jobs WHERE id=$1', [req.params.id]);
     if (!item) return res.status(404).json({ error: 'Not found.' });
+    const nextPub = item.published ? 0 : 1;
     await db.run('UPDATE jobs SET published=$1, updated_at=$2 WHERE id=$3',
-      [item.published ? 0 : 1, now(), req.params.id]);
+      [nextPub, now(), req.params.id]);
+    await logAudit(db, { req, moduleCode: 'cms_careers', recordType: 'job', recordId: String(req.params.id), action: nextPub ? 'publish' : 'unpublish' });
     res.json({ published: !item.published });
   } catch (e) { next(e); }
 });
 
 /* -------- Delete -------- */
-router.delete('/admin/:id', auth, async (req, res, next) => {
+router.delete('/admin/:id', auth, requireModulePermission('cms_careers', 'cancel'), async (req, res, next) => {
   try {
+    const prev = await db.get('SELECT * FROM jobs WHERE id=$1', [req.params.id]);
     const r = await db.run('DELETE FROM jobs WHERE id=$1', [req.params.id]);
     if (r.changes === 0) return res.status(404).json({ error: 'Not found.' });
+    await logAudit(db, { req, moduleCode: 'cms_careers', recordType: 'job', recordId: String(req.params.id), action: 'delete', previousValues: prev });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

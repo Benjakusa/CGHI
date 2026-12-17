@@ -21,9 +21,7 @@ export default function HeroesAdmin() {
                 if (r.status === 401) {
                     localStorage.removeItem('cghi_token');
                     localStorage.removeItem('cghi_admin');
-                    setAdmin(null);
-                    setError('Session expired. Please log in again.');
-                    setLoading(false);
+                    window.location.href = '/erp/login';
                     return;
                 }
                 if (!r.ok) throw new Error('Failed to fetch heroes');
@@ -61,7 +59,7 @@ export default function HeroesAdmin() {
         formData.append('image', file);
 
         try {
-            const response = await fetch(`${API_BASE}/api/upload`, {
+            const response = await fetch(`${API_BASE}/api/upload?cms_section=heroes`, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${getToken()}` },
                 body: formData

@@ -9,6 +9,7 @@ dist/
 .DS_Store
 backend/public/uploads/*
 !backend/public/uploads/.gitkeep
+backend/private_storage/
 # Migration & test scratch files (do not commit)
 backend/migrate-to-neon.js
 backend/set-admin.js

@@ -365,7 +365,7 @@ export default function Navbar({ activePage }) {
                 onClick={() =>
                   isAuthenticated
                     ? setProfileOpen((o) => !o)
-                    : navigate('/admin/login')
+                    : navigate('/erp/login')
                 }
               >
                 <i
@@ -375,14 +375,14 @@ export default function Navbar({ activePage }) {
                   aria-hidden="true"
                 />
                 <span className="nav-profile-label">
-                  {isAuthenticated ? admin?.name?.split(' ')[0] || 'Admin' : 'Sign In'}
+                  {isAuthenticated ? admin?.name?.split(' ')[0] || 'ERP' : 'Sign In'}
                 </span>
               </button>
 
               {isAuthenticated && profileOpen && (
                 <div className="profile-menu" role="group" aria-label="Account">
-                  <NavLink to="/admin" onClick={closeAll}>
-                    <i className="bi bi-speedometer2" aria-hidden="true" /> Dashboard
+                  <NavLink to="/erp" onClick={closeAll}>
+                    <i className="bi bi-speedometer2" aria-hidden="true" /> CGP ERP
                   </NavLink>
                   <button type="button" onClick={handleLogout}>
                     <i className="bi bi-box-arrow-right" aria-hidden="true" /> Sign Out

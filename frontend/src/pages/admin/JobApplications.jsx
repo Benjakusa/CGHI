@@ -23,7 +23,7 @@ export default function JobApplications() {
                 if (r.status === 401) {
                     localStorage.removeItem('cghi_token');
                     localStorage.removeItem('cghi_admin');
-                    window.location.href = '/admin/login';
+                    window.location.href = '/erp/login';
                     return;
                 }
                 if (!r.ok) throw new Error('Failed to fetch applications');

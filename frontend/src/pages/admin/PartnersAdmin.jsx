@@ -51,7 +51,7 @@ export default function PartnersAdmin() {
         formData.append('image', file);
 
         try {
-            const response = await fetch(`${API_BASE}/api/upload`, {
+            const response = await fetch(`${API_BASE}/api/upload?cms_section=partners`, {
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${getToken()}` },
                 body: formData

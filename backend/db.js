@@ -1,5 +1,5 @@
 // backend/db.js — Postgres/Neon version (replaces better-sqlite3)
-require("dotenv").config();
+require("./config/env");
 const { Pool } = require("pg");
 const bcrypt = require("bcryptjs");
 
@@ -12,9 +12,22 @@ const connectionString = rawUrl
   .replace(/[&?]channel_binding=require/gi, "")
   .replace(/([?&])sslmode=require\b/gi, "$1sslmode=verify-full");
 
+function resolveSslOption(urlStr) {
+  if (process.env.DATABASE_SSL === "false" || process.env.DATABASE_SSL === "0") {
+    return false;
+  }
+  try {
+    const parsed = new URL(urlStr);
+    if (["127.0.0.1", "localhost", "::1"].includes(parsed.hostname) && process.env.DATABASE_SSL !== "true") {
+      return false;
+    }
+  } catch { /* ignore parse errors */ }
+  return { rejectUnauthorized: false };
+}
+
 const pool = new Pool({
   connectionString,
-  ssl: { rejectUnauthorized: false },
+  ssl: resolveSslOption(connectionString),
   max: 10,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
@@ -176,5 +189,20 @@ async function initDb() {
   `);
 }
 
-module.exports = { pool, query, all, get, run, getMeta, setMeta, slugify, initDb };
+async function withTransaction(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    try { await client.query("ROLLBACK"); } catch { /* ignore rollback error */ }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { pool, query, all, get, run, withTransaction, getMeta, setMeta, slugify, initDb };
 console.log("[db] module loaded (Postgres / Neon).");
