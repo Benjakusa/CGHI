@@ -23,6 +23,20 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const root = resolve(__dirname, '..');
 
+/** Preserve known published CMS URLs if the live API is unavailable at build time. */
+async function cachedCmsRoutes(prefixes) {
+  try {
+    const xml = await readFile(resolve(root, 'public/sitemap.xml'), 'utf8');
+    return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)]
+      .map(([, value]) => {
+        try { return new URL(value).pathname; } catch { return ''; }
+      })
+      .filter((path) => prefixes.some((prefix) => path.startsWith(prefix)));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Pull the routes out of the source files without importing them: the content
  * modules are ES modules that would need a build step (or a JSX-aware loader)
@@ -112,7 +126,7 @@ async function cmsDetailRoutes() {
       .flatMap((article) => [`/news/${article.slug}`]);
   } catch (error) {
     console.warn(`[sitemap] Could not fetch published article routes from the Render API (${error.message}); using source content routes.`);
-    return [];
+    return cachedCmsRoutes(['/news/']);
   }
 }
 
@@ -146,7 +160,7 @@ async function cmsTeamRoutes() {
       .map((m) => `/leadership/${nameToSlugSafe(m.name)}`);
   } catch (error) {
     console.warn(`[sitemap] Could not fetch team profile routes (${error.message}); skipping.`);
-    return [];
+    return cachedCmsRoutes(['/leadership/']);
   }
 }
 
@@ -180,7 +194,7 @@ async function cmsJobRoutes() {
       .map((j) => `/careers/${slugify(j.title)}`);
   } catch (error) {
     console.warn(`[sitemap] Could not fetch job advert routes (${error.message}); skipping.`);
-    return [];
+    return cachedCmsRoutes(['/careers/']);
   }
 }
 

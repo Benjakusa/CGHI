@@ -47,7 +47,7 @@ export default function TeamAdmin() {
     setUploading(true); setMessage('');
     try {
       const body = new FormData(); body.append('image', file);
-      const response = await fetch(`${API_BASE}/api/upload`, { method: 'POST', headers: authHeaders(), body });
+      const response = await fetch(`${API_BASE}/api/upload?cms_section=leadership_team`, { method: 'POST', headers: authHeaders(), body });
       const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Image upload failed.');
       set('image_url', result.url);
     } catch (error) { setMessage(error.message); }

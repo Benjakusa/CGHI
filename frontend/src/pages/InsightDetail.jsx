@@ -29,6 +29,8 @@ import {
   formatDate,
   normaliseArticles,
 } from '../content/insights';
+import { resolveArticleHtml, sanitizeArticleHtml } from '../lib/sanitizeHtml';
+import '../styles/richText.css';
 
 const META = PAGE_META['/insights'];
 
@@ -124,13 +126,10 @@ function ArticleBody({ article, all }) {
               </figure>
             )}
 
-            <div className="prose">
-              {(article.content || article.excerpt || '')
-                .split(/\n{2,}/)
-                .map((block, i) => (
-                  <p key={i}>{block}</p>
-                ))}
-            </div>
+            <div
+              className="prose article-prose"
+              dangerouslySetInnerHTML={{ __html: sanitizeArticleHtml(resolveArticleHtml(article)) }}
+            />
 
             <p className="article-back">
               <SmartLink className="text-link" to="/insights">

@@ -13,6 +13,7 @@ const META = PAGE_META['/careers'];
 
 export default function Careers() {
     const jobsApi = useApi('/api/jobs', []);
+    const careerPageApi = useApi('/api/cms/career-page', null);
     const [applyModal, setApplyModal] = useState(null);
     const applyTriggerRef = useRef(null);
     const [submitting, setSubmitting] = useState(false);
@@ -392,9 +393,28 @@ export default function Careers() {
 
             <PageHeader
                 trail={META.breadcrumb}
-                h1="Careers"
-                dek="CGHPI builds an expert network of public health and data professionals committed to transforming epidemic intelligence in Africa and beyond."
+                h1={careerPageApi.data?.headline || 'Careers'}
+                dek={careerPageApi.data?.intro || 'CGHPI builds an expert network of public health and data professionals committed to transforming epidemic intelligence in Africa and beyond.'}
             />
+
+                {careerPageApi.data?.culture_heading && (
+                    <section style={{ paddingBottom: 0 }}>
+                        <div className="wrap">
+                            <div className="card" style={{ padding: '24px', borderRadius: '12px', background: '#f8fafc', border: '1px solid var(--border)' }}>
+                                <h2 style={{ marginTop: 0 }}>{careerPageApi.data.culture_heading}</h2>
+                                <p style={{ marginBottom: '10px' }}>{careerPageApi.data.culture_body}</p>
+                                {Array.isArray(careerPageApi.data.benefits) && careerPageApi.data.benefits.length > 0 && (
+                                    <ul style={{ margin: '0 0 10px', paddingLeft: '1.2em' }}>
+                                        {careerPageApi.data.benefits.map((b) => <li key={b}>{b}</li>)}
+                                    </ul>
+                                )}
+                                {careerPageApi.data.recruitment_note && (
+                                    <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--ink-muted)' }}>{careerPageApi.data.recruitment_note}</p>
+                                )}
+                            </div>
+                        </div>
+                    </section>
+                )}
 
                 <section>
                     <div className="wrap">

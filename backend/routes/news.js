@@ -5,6 +5,8 @@ const crypto = require('crypto');
 const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const db = require('../db');
 const auth = require('../middleware/auth');
+const { requireModulePermission, requireCmsPublicationTransition, requireCmsPublishOnCreate } = require('../middleware/erpAuth');
+const { logAudit } = require('../services/auditService');
 
 const router = express.Router();
 const now = () => new Date().toISOString();
@@ -105,6 +107,7 @@ async function saveArticle(article, body) {
   const category = body.category || '';
   const cover_image = body.cover_image || body.image_url || '';
   const cover_caption = body.cover_caption || '';
+  const contentHtml = typeof body.content === 'string' ? body.content : '';
   const publishedNum = published ? 1 : 0;
 
   const client = await db.pool.connect();
@@ -113,18 +116,18 @@ async function saveArticle(article, body) {
     let id = article?.id;
     if (id) {
       await client.query(
-        `UPDATE news SET type=$1,title=$2,slug=$3,excerpt=$4,author=$5,category=$6,cover_image=$7,cover_caption=$8,image_url=$9,content='',published=$10,published_at=$11,updated_at=$12 WHERE id=$13`,
-        [type, title, slug, excerpt, author, category, cover_image, cover_caption, cover_image, publishedNum, publishedAt, now(), id],
+        `UPDATE news SET type=$1,title=$2,slug=$3,excerpt=$4,author=$5,category=$6,cover_image=$7,cover_caption=$8,image_url=$9,content=$10,published=$11,published_at=$12,updated_at=$13 WHERE id=$14`,
+        [type, title, slug, excerpt, author, category, cover_image, cover_caption, cover_image, contentHtml, publishedNum, publishedAt, now(), id],
       );
     } else {
       const r = await client.query(
-        `INSERT INTO news (type,title,slug,excerpt,author,category,cover_image,cover_caption,image_url,content,published,published_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'',$10,$11,$12) RETURNING id`,
-        [type, title, slug, excerpt, author, category, cover_image, cover_caption, cover_image, publishedNum, publishedAt, now()],
+        `INSERT INTO news (type,title,slug,excerpt,author,category,cover_image,cover_caption,image_url,content,published,published_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+        [type, title, slug, excerpt, author, category, cover_image, cover_caption, cover_image, contentHtml, publishedNum, publishedAt, now()],
       );
       id = r.rows[0].id;
     }
     await client.query('DELETE FROM article_blocks WHERE article_id=$1', [id]);
-    const blocks = Array.isArray(body.blocks) ? body.blocks : [];
+    const blocks = !contentHtml && Array.isArray(body.blocks) ? body.blocks : [];
     for (let i = 0; i < blocks.length; i++) {
       const b = blocks[i];
       await client.query(
@@ -198,7 +201,7 @@ router.post('/slug/:slug/comments', limitCommentPosts, async (req, res, next) =>
 });
 
 /* ---------- admin ---------- */
-router.get('/admin', auth, async (req, res, next) => {
+router.get('/admin', auth, requireModulePermission('cms_news', 'view'), async (req, res, next) => {
   try {
     const params = [];
     let sql = 'SELECT * FROM news WHERE 1=1';
@@ -212,7 +215,7 @@ router.get('/admin', auth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/admin/:id', auth, async (req, res, next) => {
+router.get('/admin/:id', auth, requireModulePermission('cms_news', 'view'), async (req, res, next) => {
   try {
     const article = await db.get('SELECT * FROM news WHERE id=$1', [req.params.id]);
     if (!article) return res.status(404).json({ error: 'Not found.' });
@@ -220,7 +223,7 @@ router.get('/admin/:id', auth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/admin/upload', auth, uploads.array('images', 20), async (req, res, next) => {
+router.post('/admin/upload', auth, requireModulePermission('cms_news', 'create'), uploads.array('images', 20), async (req, res, next) => {
   try {
     const urls = [];
     for (const file of req.files || []) {
@@ -230,27 +233,29 @@ router.post('/admin/upload', auth, uploads.array('images', 20), async (req, res,
   } catch (e) { next(e); }
 });
 
-router.post('/admin', auth, async (req, res, next) => {
+router.post('/admin', auth, requireModulePermission('cms_news', 'create'), requireCmsPublishOnCreate('news'), async (req, res, next) => {
   try {
     if (!req.body.title?.trim()) return res.status(400).json({ error: 'Title is required.' });
     const id = await saveArticle(null, req.body);
     const row = await db.get('SELECT * FROM news WHERE id=$1', [id]);
+    await logAudit(db, { req, moduleCode: 'cms_news', recordType: 'news_article', recordId: String(id), action: 'create', newValues: { title: row.title, type: row.type, published: row.published } });
     res.status(201).json(await withBlocks(row));
   } catch (e) { next(e); }
 });
 
-router.put('/admin/:id', auth, async (req, res, next) => {
+router.put('/admin/:id', auth, requireModulePermission('cms_news', 'edit'), requireCmsPublicationTransition('news', 'news'), async (req, res, next) => {
   try {
     const article = await db.get('SELECT * FROM news WHERE id=$1', [req.params.id]);
     if (!article) return res.status(404).json({ error: 'Not found.' });
     if (!req.body.title?.trim()) return res.status(400).json({ error: 'Title is required.' });
     await saveArticle(article, req.body);
     const row = await db.get('SELECT * FROM news WHERE id=$1', [article.id]);
+    await logAudit(db, { req, moduleCode: 'cms_news', recordType: 'news_article', recordId: String(article.id), action: 'update', previousValues: { title: article.title, published: article.published }, newValues: { title: row.title, published: row.published } });
     res.json(await withBlocks(row));
   } catch (e) { next(e); }
 });
 
-router.patch('/admin/:id/publish', auth, async (req, res, next) => {
+router.patch('/admin/:id/publish', auth, requireCmsPublicationTransition('news', 'news'), async (req, res, next) => {
   try {
     const article = await db.get('SELECT * FROM news WHERE id=$1', [req.params.id]);
     if (!article) return res.status(404).json({ error: 'Not found.' });
@@ -259,14 +264,17 @@ router.patch('/admin/:id/publish', auth, async (req, res, next) => {
       'UPDATE news SET published=$1, published_at=$2, updated_at=$3 WHERE id=$4',
       [publish ? 1 : 0, publish ? (article.published_at || now()) : article.published_at, now(), article.id],
     );
+    await logAudit(db, { req, moduleCode: 'cms_news', recordType: 'news_article', recordId: String(article.id), action: publish ? 'publish' : 'unpublish' });
     res.json({ published: publish });
   } catch (e) { next(e); }
 });
 
-router.delete('/admin/:id', auth, async (req, res, next) => {
+router.delete('/admin/:id', auth, requireModulePermission('cms_news', 'cancel'), async (req, res, next) => {
   try {
+    const prev = await db.get('SELECT id, title, type FROM news WHERE id=$1', [req.params.id]);
     const r = await db.run('DELETE FROM news WHERE id=$1', [req.params.id]);
     if (!r.changes) return res.status(404).json({ error: 'Not found.' });
+    await logAudit(db, { req, moduleCode: 'cms_news', recordType: 'news_article', recordId: String(req.params.id), action: 'delete', previousValues: prev });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

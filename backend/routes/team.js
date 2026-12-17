@@ -1,6 +1,8 @@
 const express = require('express');
 const db = require('../db');
 const auth = require('../middleware/auth');
+const { requireModulePermission } = require('../middleware/erpAuth');
+const { logAudit } = require('../services/auditService');
 
 const router = express.Router();
 const now = () => new Date().toISOString();
@@ -43,14 +45,14 @@ router.get('/', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/admin', auth, async (req, res, next) => {
+router.get('/admin', auth, requireModulePermission('cms_team', 'view'), async (req, res, next) => {
   try {
     const rows = await db.all('SELECT * FROM team_members ORDER BY sort_order,id');
     res.json(rows.map(present));
   } catch (e) { next(e); }
 });
 
-router.post('/admin', auth, async (req, res, next) => {
+router.post('/admin', auth, requireModulePermission('cms_team', 'create'), async (req, res, next) => {
   try {
     const error = validate(req.body);
     if (error) return res.status(400).json({ error });
@@ -59,14 +61,16 @@ router.post('/admin', auth, async (req, res, next) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
       values(req.body),
     );
+    await logAudit(db, { req, moduleCode: 'cms_team', recordType: 'team_member', recordId: String(created.id), action: 'create', newValues: req.body });
     res.status(201).json(present(created));
   } catch (e) { next(e); }
 });
 
-router.put('/admin/:id', auth, async (req, res, next) => {
+router.put('/admin/:id', auth, requireModulePermission('cms_team', 'edit'), async (req, res, next) => {
   try {
     const error = validate(req.body);
     if (error) return res.status(400).json({ error });
+    const prev = await db.get('SELECT * FROM team_members WHERE id=$1', [req.params.id]);
     const updated = await db.get(
       `UPDATE team_members
        SET name=$1,role=$2,biography=$3,image_url=$4,email=$5,phone=$6,social_links=$7,published=$8,sort_order=$9,updated_at=$10
@@ -74,14 +78,17 @@ router.put('/admin/:id', auth, async (req, res, next) => {
       [...values(req.body), req.params.id],
     );
     if (!updated) return res.status(404).json({ error: 'Team member not found.' });
+    await logAudit(db, { req, moduleCode: 'cms_team', recordType: 'team_member', recordId: String(updated.id), action: 'update', previousValues: prev, newValues: req.body });
     res.json(present(updated));
   } catch (e) { next(e); }
 });
 
-router.delete('/admin/:id', auth, async (req, res, next) => {
+router.delete('/admin/:id', auth, requireModulePermission('cms_team', 'cancel'), async (req, res, next) => {
   try {
+    const prev = await db.get('SELECT * FROM team_members WHERE id=$1', [req.params.id]);
     const result = await db.run('DELETE FROM team_members WHERE id=$1', [req.params.id]);
     if (!result.changes) return res.status(404).json({ error: 'Team member not found.' });
+    await logAudit(db, { req, moduleCode: 'cms_team', recordType: 'team_member', recordId: String(req.params.id), action: 'delete', previousValues: prev });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

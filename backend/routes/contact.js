@@ -2,6 +2,8 @@ const express = require('express');
 const crypto = require('node:crypto');
 const db = require('../db');
 const auth = require('../middleware/auth');
+const { requireModulePermission } = require('../middleware/erpAuth');
+const { logAudit } = require('../services/auditService');
 
 const router = express.Router();
 const now = () => new Date().toISOString();
@@ -106,7 +108,7 @@ router.post('/', rateLimit, async (req, res, next) => {
   }
 });
 
-router.get('/stats', auth, async (req, res, next) => {
+router.get('/stats', auth, requireModulePermission('cms_enquiries', 'view'), async (req, res, next) => {
   try {
     const counts = await db.get(`
       SELECT
@@ -123,7 +125,7 @@ router.get('/stats', auth, async (req, res, next) => {
   }
 });
 
-router.get('/', auth, async (req, res, next) => {
+router.get('/', auth, requireModulePermission('cms_enquiries', 'view'), async (req, res, next) => {
   try {
     const { status, topic, limit } = req.query;
     const clauses = [];
@@ -148,7 +150,7 @@ router.get('/', auth, async (req, res, next) => {
   }
 });
 
-router.get('/:id', auth, async (req, res, next) => {
+router.get('/:id', auth, requireModulePermission('cms_enquiries', 'view'), async (req, res, next) => {
   try {
     const message = await db.get('SELECT * FROM contact_messages WHERE id = $1', [req.params.id]);
     if (!message) return res.status(404).json({ error: 'Enquiry not found.' });
@@ -161,7 +163,7 @@ router.get('/:id', auth, async (req, res, next) => {
 
 const STATUSES = ['new','in_progress','closed','spam'];
 
-router.put('/:id', auth, async (req, res, next) => {
+router.put('/:id', auth, requireModulePermission('cms_enquiries', 'edit'), async (req, res, next) => {
   try {
     const { status, notes } = req.body || {};
     if (status !== undefined && !STATUSES.includes(status)) {
@@ -170,11 +172,12 @@ router.put('/:id', auth, async (req, res, next) => {
     if (notes !== undefined && typeof notes !== 'string') {
       return res.status(400).json({ error: 'Notes must be text.' });
     }
-    const existing = await db.get('SELECT id FROM contact_messages WHERE id = $1', [req.params.id]);
+    const existing = await db.get('SELECT * FROM contact_messages WHERE id = $1', [req.params.id]);
     if (!existing) return res.status(404).json({ error: 'Enquiry not found.' });
     const nextStatus = status ?? 'new';
     const nextNotes = notes !== undefined ? notes.trim() : null;
     await db.run('UPDATE contact_messages SET status=$1, notes=$2, updated_at=$3 WHERE id=$4', [nextStatus, nextNotes, now(), req.params.id]);
+    await logAudit(db, { req, moduleCode: 'cms_enquiries', recordType: 'contact_message', recordId: String(existing.id), action: 'update', previousValues: { status: existing.status, notes: existing.notes }, newValues: { status: nextStatus, notes: nextNotes } });
     res.json({ ok: true, id: existing.id, status: nextStatus });
   } catch (err) {
     console.error('[CGHPI API] Failed to update contact enquiry:', err.message);
@@ -182,10 +185,12 @@ router.put('/:id', auth, async (req, res, next) => {
   }
 });
 
-router.delete('/:id', auth, async (req, res, next) => {
+router.delete('/:id', auth, requireModulePermission('cms_enquiries', 'cancel'), async (req, res, next) => {
   try {
+    const prev = await db.get('SELECT * FROM contact_messages WHERE id = $1', [req.params.id]);
     const r = await db.run('DELETE FROM contact_messages WHERE id = $1', [req.params.id]);
     if (r.changes === 0) return res.status(404).json({ error: 'Enquiry not found.' });
+    await logAudit(db, { req, moduleCode: 'cms_enquiries', recordType: 'contact_message', recordId: String(req.params.id), action: 'delete', previousValues: prev });
     res.json({ ok: true });
   } catch (err) {
     console.error('[CGHPI API] Failed to delete contact enquiry:', err.message);
